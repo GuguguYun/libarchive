@@ -295,6 +295,9 @@ write_newc_times_entry(struct archive *a, const char *name, int64_t uid,
  */
 DEFINE_TEST(test_write_format_cpio_newc_out_of_range)
 {
+	/* A 32-bit time_t can't hold the largest newc mtime. */
+	const int big_time = sizeof(time_t) >= sizeof(int64_t);
+	const int64_t max_mtime = big_time ? INT64_C(0xffffffff) : INT32_MAX;
 	struct archive *a;
 	struct archive_entry *ae;
 	char *buff;
@@ -310,13 +313,14 @@ DEFINE_TEST(test_write_format_cpio_newc_out_of_range)
 	    archive_write_open_memory(a, buff, buffsize, &used));
 
 	assertEqualIntA(a, ARCHIVE_OK, write_newc_times_entry(a, "max",
-	    INT64_C(0xffffffff), INT64_C(0xffffffff)));
+	    INT64_C(0xffffffff), max_mtime));
 	assertEqualIntA(a, ARCHIVE_FAILED, write_newc_times_entry(a, "mtime-neg",
 	    0, -1));
 	assertEqualString("File modification time out of range for cpio format",
 	    archive_error_string(a));
-	assertEqualIntA(a, ARCHIVE_FAILED, write_newc_times_entry(a, "mtime-big",
-	    0, INT64_C(0x100000000)));
+	if (big_time)
+		assertEqualIntA(a, ARCHIVE_FAILED, write_newc_times_entry(a,
+		    "mtime-big", 0, INT64_C(0x100000000)));
 	assertEqualIntA(a, ARCHIVE_FAILED, write_newc_times_entry(a, "uid-big",
 	    INT64_C(0x100000000), 0));
 	assertEqualString("Numeric user or group ID out of range for cpio format",
@@ -331,7 +335,8 @@ DEFINE_TEST(test_write_format_cpio_newc_out_of_range)
 	assertEqualIntA(a, ARCHIVE_OK, archive_read_open_memory(a, buff, used));
 	assertEqualIntA(a, ARCHIVE_OK, archive_read_next_header(a, &ae));
 	assertEqualString("max", archive_entry_pathname(ae));
-	assertEqualInt(INT64_C(0xffffffff), archive_entry_mtime(ae));
+	assertEqualInt(INT64_C(0xffffffff), archive_entry_uid(ae));
+	assertEqualInt(max_mtime, archive_entry_mtime(ae));
 	assertEqualIntA(a, ARCHIVE_OK, archive_read_next_header(a, &ae));
 	assertEqualString("after", archive_entry_pathname(ae));
 	assertEqualIntA(a, ARCHIVE_EOF, archive_read_next_header(a, &ae));

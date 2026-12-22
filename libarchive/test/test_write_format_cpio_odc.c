@@ -261,6 +261,9 @@ write_odc_entry(struct archive *a, const char *name, __LA_MODE_T type,
  */
 DEFINE_TEST(test_write_format_cpio_odc_out_of_range)
 {
+	/* A 32-bit time_t can't hold the largest odc mtime. */
+	const int big_time = sizeof(time_t) >= sizeof(int64_t);
+	const int64_t max_mtime = big_time ? INT64_C(077777777777) : INT32_MAX;
 	struct archive *a;
 	struct archive_entry *ae;
 	char *buff;
@@ -277,7 +280,7 @@ DEFINE_TEST(test_write_format_cpio_odc_out_of_range)
 
 	/* The largest values each field holds are written as they are. */
 	assertEqualIntA(a, ARCHIVE_OK, write_odc_entry(a, "max", AE_IFREG,
-	    0777777, 0777777, INT64_C(077777777777), 0));
+	    0777777, 0777777, max_mtime, 0));
 	assertEqualIntA(a, ARCHIVE_OK, write_odc_entry(a, "maxdev", AE_IFCHR,
 	    0, 0, 0, 0777777));
 
@@ -291,8 +294,9 @@ DEFINE_TEST(test_write_format_cpio_odc_out_of_range)
 	    0, 0, -1, 0));
 	assertEqualString("File modification time out of range for cpio format",
 	    archive_error_string(a));
-	assertEqualIntA(a, ARCHIVE_FAILED, write_odc_entry(a, "mtime-big", AE_IFREG,
-	    0, 0, INT64_C(0100000000000), 0));
+	if (big_time)
+		assertEqualIntA(a, ARCHIVE_FAILED, write_odc_entry(a, "mtime-big",
+		    AE_IFREG, 0, 0, INT64_C(0100000000000), 0));
 	assertEqualIntA(a, ARCHIVE_FAILED, write_odc_entry(a, "rdev", AE_IFCHR,
 	    0, 0, 0, 01000000));
 	assertEqualString("Device number out of range for cpio format",
@@ -312,7 +316,7 @@ DEFINE_TEST(test_write_format_cpio_odc_out_of_range)
 	assertEqualString("max", archive_entry_pathname(ae));
 	assertEqualInt(0777777, archive_entry_uid(ae));
 	assertEqualInt(0777777, archive_entry_gid(ae));
-	assertEqualInt(INT64_C(077777777777), archive_entry_mtime(ae));
+	assertEqualInt(max_mtime, archive_entry_mtime(ae));
 	assertEqualIntA(a, ARCHIVE_OK, archive_read_next_header(a, &ae));
 	assertEqualString("maxdev", archive_entry_pathname(ae));
 	assertEqualInt(0777777, archive_entry_rdev(ae));
