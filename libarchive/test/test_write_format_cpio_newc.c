@@ -282,6 +282,7 @@ write_newc_times_entry(struct archive *a, const char *name, int64_t uid,
 	archive_entry_set_uid(entry, uid);
 	archive_entry_set_gid(entry, 0);
 	archive_entry_set_mtime(entry, mtime, 0);
+	archive_entry_set_size(entry, 0);
 	r = archive_write_header(a, entry);
 	archive_entry_free(entry);
 	return (r);
@@ -334,7 +335,7 @@ DEFINE_TEST(test_write_format_cpio_newc_out_of_range)
 	assertEqualIntA(a, ARCHIVE_OK, archive_read_next_header(a, &ae));
 	assertEqualString("after", archive_entry_pathname(ae));
 	assertEqualIntA(a, ARCHIVE_EOF, archive_read_next_header(a, &ae));
-	assertEqualIntA(a, ARCHIVE_OK, archive_read_free(a));
+	assertEqualInt(ARCHIVE_OK, archive_read_free(a));
 
 	free(buff);
 }
