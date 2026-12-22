@@ -268,3 +268,74 @@ DEFINE_TEST(test_write_format_cpio_newc_large_inode)
 
 	free(buff);
 }
+
+static int
+write_newc_times_entry(struct archive *a, const char *name, int64_t uid,
+    int64_t mtime)
+{
+	struct archive_entry *entry;
+	int r;
+
+	assert((entry = archive_entry_new()) != NULL);
+	archive_entry_set_pathname(entry, name);
+	archive_entry_set_mode(entry, AE_IFREG | 0644);
+	archive_entry_set_uid(entry, uid);
+	archive_entry_set_gid(entry, 0);
+	archive_entry_set_mtime(entry, mtime, 0);
+	archive_entry_set_size(entry, 0);
+	r = archive_write_header(a, entry);
+	archive_entry_free(entry);
+	return (r);
+}
+
+/*
+ * An mtime before 1970 or after 2106, or a uid above 32 bits, does not
+ * fit the 8 hex digits of its newc field and must be refused, not stored
+ * as 0xffffffff.
+ */
+DEFINE_TEST(test_write_format_cpio_newc_out_of_range)
+{
+	struct archive *a;
+	struct archive_entry *ae;
+	char *buff;
+	size_t buffsize = 10000;
+	size_t used;
+
+	buff = malloc(buffsize);
+	assert(buff != NULL);
+	assert((a = archive_write_new()) != NULL);
+	assertEqualIntA(a, ARCHIVE_OK, archive_write_set_format_cpio_newc(a));
+	assertEqualIntA(a, ARCHIVE_OK, archive_write_add_filter_none(a));
+	assertEqualIntA(a, ARCHIVE_OK,
+	    archive_write_open_memory(a, buff, buffsize, &used));
+
+	assertEqualIntA(a, ARCHIVE_OK, write_newc_times_entry(a, "max",
+	    INT64_C(0xffffffff), INT64_C(0xffffffff)));
+	assertEqualIntA(a, ARCHIVE_FAILED, write_newc_times_entry(a, "mtime-neg",
+	    0, -1));
+	assertEqualString("File modification time out of range for cpio format",
+	    archive_error_string(a));
+	assertEqualIntA(a, ARCHIVE_FAILED, write_newc_times_entry(a, "mtime-big",
+	    0, INT64_C(0x100000000)));
+	assertEqualIntA(a, ARCHIVE_FAILED, write_newc_times_entry(a, "uid-big",
+	    INT64_C(0x100000000), 0));
+	assertEqualString("Numeric user or group ID out of range for cpio format",
+	    archive_error_string(a));
+	assertEqualIntA(a, ARCHIVE_OK, write_newc_times_entry(a, "after", 1, 2));
+	assertEqualIntA(a, ARCHIVE_OK, archive_write_close(a));
+	assertEqualInt(ARCHIVE_OK, archive_write_free(a));
+
+	assert((a = archive_read_new()) != NULL);
+	assertEqualIntA(a, ARCHIVE_OK, archive_read_support_format_all(a));
+	assertEqualIntA(a, ARCHIVE_OK, archive_read_support_filter_all(a));
+	assertEqualIntA(a, ARCHIVE_OK, archive_read_open_memory(a, buff, used));
+	assertEqualIntA(a, ARCHIVE_OK, archive_read_next_header(a, &ae));
+	assertEqualString("max", archive_entry_pathname(ae));
+	assertEqualInt(INT64_C(0xffffffff), archive_entry_mtime(ae));
+	assertEqualIntA(a, ARCHIVE_OK, archive_read_next_header(a, &ae));
+	assertEqualString("after", archive_entry_pathname(ae));
+	assertEqualIntA(a, ARCHIVE_EOF, archive_read_next_header(a, &ae));
+	assertEqualInt(ARCHIVE_OK, archive_read_free(a));
+
+	free(buff);
+}
